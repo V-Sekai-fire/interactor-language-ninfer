@@ -1700,12 +1700,14 @@ ServeOptions parse_serve_options(int argc, char** argv) {
     }
     if (!options.chip_firmware.empty() &&
         ((options.speculative.backend != SpeculativeBackend::None &&
-          options.speculative.backend != SpeculativeBackend::DFlash2) ||
+          options.speculative.backend != SpeculativeBackend::DFlash2 &&
+          options.speculative.backend != SpeculativeBackend::Mtp) ||
          options.speculative.ngram_draft_tokens != 0 ||
          options.speculative.draft_tokens > kChipMaximumDraftTokens)) {
         throw std::invalid_argument(
-            "--chip runs without a drafter or with --spec dflash2 and --draft-tokens of at most "
-            "11; it cannot be combined with --spec mtp, --spec dflash or n-gram drafting");
+            "--chip runs without a drafter or with --spec dflash2 or --spec mtp and "
+            "--draft-tokens of at most 11; it cannot be combined with --spec dflash or n-gram "
+            "drafting");
     }
     product::validate_speculative_cli_options(options.speculative);
     if (options.vision_residency != VisionResidency::Resident && !options.enable_vision) {

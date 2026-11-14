@@ -84,10 +84,20 @@ int main() {
                                   .chip_test_no_round_cap,
                           "server did not preserve the chip test switch");
     }
+    {
+        const ServeOptions mtp = parse({"ninfer-serve", "model.ninfer", "--chip", "calc-bridge",
+                                        "--spec", "mtp", "--draft-tokens", "3"});
+        failures += check(mtp.speculative.backend == ninfer::SpeculativeBackend::Mtp &&
+                              mtp.speculative.draft_tokens == 3 &&
+                              mtp.speculative.ngram_draft_tokens == 0,
+                          "server did not accept the chip tower with MTP");
+    }
     for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{
              {"--chip-trace", "bursts.jsonl"},
              {"--chip-test-no-round-cap"},
-             {"--chip", "calc-bridge", "--spec", "mtp", "--draft-tokens", "3"},
+             {"--chip", "calc-bridge", "--spec", "mtp", "--draft-tokens", "12"},
+             {"--chip", "calc-bridge", "--spec", "mtp", "--draft-tokens", "3",
+              "--ngram-draft-tokens", "15"},
              {"--chip", "calc-bridge", "--spec", "dflash", "--draft-tokens", "5"},
              {"--chip", "calc-bridge", "--spec", "dflash2", "--draft-tokens", "12"},
              {"--chip", "calc-bridge", "--spec", "dflash2", "--draft-tokens", "5",
