@@ -22,6 +22,11 @@ ninfer_add_test(ninfer_arena_ranks_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/../test_arena_ranks.cpp"
   LIBRARIES ninfer_core)
 
+ninfer_add_test(ninfer_all_reduce_test
+  SOURCES "${CMAKE_CURRENT_LIST_DIR}/../test_all_reduce.cu"
+  LIBRARIES ninfer_core)
+set_tests_properties(ninfer_all_reduce_test PROPERTIES SKIP_RETURN_CODE 77)
+
 ninfer_add_test(ninfer_host_kv_clamp_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/../host/test_host_kv_clamp.cpp"
   LIBRARIES ninfer_core)

@@ -119,3 +119,21 @@ production primitive must therefore be the **graph-captured** form from the desi
 captured pass issues every layer's transfers with fences, no host sync between them), with the eager
 form kept only as the test/reference. Bandwidth is not the constraint at decode; submission latency
 is. Prefill (large payloads) is bandwidth-bound instead and the eager form is already near the bus.
+
+## Schedule: AVBD-coloured batching (Lean, `Ninfer.Ops.TensorParallel.Schedule`)
+
+The BPF profile makes the per-transfer driver cost (~10 us) the thing to amortise at decode, so the
+all-reduce must be one captured graph, not a sync per transfer. A captured batch is legal only when
+its transfers are pairwise hazard-free, which is the same question AVBD answers with graph colouring
+(`Cloth.Avbd.Coloring`: same colour -> no shared constraint -> no shared write). Here the colours are
+the two phases. `Schedule.lean` models each transfer as the buffers it reads and writes and checks,
+with `native_decide` at the group sizes that run (2, 3, 4), that:
+
+* the reduce phase with **per-source scratch** is pairwise hazard-free (distinct writes, no
+  write/read overlap) -- so its G-1 transfers share one batch;
+* the broadcast phase is pairwise hazard-free (shared reads of the root are fine);
+* the eager draft's **single shared scratch is not** hazard-free for G > 2 (two sources write it),
+  which is why it serialises -- the fixture returns `false`.
+
+`src/core/all_reduce.cu` is updated to per-source scratch to match, so the graph-captured form is a
+re-expression of the same proved schedule rather than a new hazard question.

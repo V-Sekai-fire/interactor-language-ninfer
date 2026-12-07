@@ -7,3 +7,4 @@ import Ninfer.Slang.Kernel
 import Ninfer.Ops.Linear.Spec
 import Ninfer.Ops.Linear.Kernels
 import Ninfer.Ops.TensorParallel.Spec
+import Ninfer.Ops.TensorParallel.Schedule
