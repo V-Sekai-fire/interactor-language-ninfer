@@ -137,3 +137,43 @@ with `native_decide` at the group sizes that run (2, 3, 4), that:
 
 `src/core/all_reduce.cu` is updated to per-source scratch to match, so the graph-captured form is a
 re-expression of the same proved schedule rather than a new hazard question.
+
+## Spike v2 (graph capture) — the honest comm ceiling, and a redesign
+
+`v-sekai/spikes/all_reduce_graph.cu` evolves v1 (Gall's law: grow the working simple spike, do not
+stand up the engine test bundle) to a CUDA-graph-captured all-reduce at the 20 KB decode-residual
+size, and captures a whole token's 60 reduces into one graph.
+
+Measured on the 3090 + 4090 (no GPU P2P), serial reduce-to-root + broadcast:
+
+| form | per 20 KB reduce | per token (60 reduces) |
+|---|---:|---:|
+| eager (sync per op) | ~114-131 us | ~6.9 ms |
+| one captured graph per reduce | ~100 us | ~6.1 ms |
+| one captured graph for the whole token | ~103 us/reduce | **~6.2 ms/token** |
+
+The capture removes host-sync overhead but **not** the cost: ~100 us is the *device-side* latency of
+the serial host-staged round trip (D2H across PCIe, then H2D), and it stays ~100 us whether synced
+per op or captured whole-token. At ~60 reduces/token that is ~6 ms, a **~160 tok/s comm ceiling** on
+the decode critical path — and a dense layer wants two reduces (attention, MLP), so ~80 tok/s. The
+single 4090 already decodes ~233 tok/s.
+
+**Conclusion: a naive reduce-to-root host-staged all-reduce makes tensor parallel comm-bound and
+SLOWER than one 4090.** The earlier "comm is essentially free" was wrong for this topology; the BPF
+~10 us was one driver submission, not the ~100 us PCIe round trip a serial reduce actually costs.
+
+So the design must change, and this is why QEngine's no-P2P path is not a reduce-to-root:
+1. **Ring reduce-scatter + all-gather**, each step moving H/G bytes, with the partial add done on
+   each card locally — no single-root round trip, and the steps **overlap the next layer's compute**
+   (the exchange is off the critical path, the GPU cores "wait on flags in their own memory").
+2. Prefer **GPU P2P** (aikitoria open-kernel-module patch) to turn the double-PCIe-plus-host hop into
+   one peer copy; QEngine detects it and needs no setting.
+3. The whole-token graph here also returns the wrong sum (event reuse across captured reduces is a
+   missing-dependency hazard) — exactly what `StageLink`'s per-slot events and capture-id tracking
+   exist to prevent. The primitive must be built on `StageLink`, not a hand-rolled capture.
+
+Revised ceiling for "how much faster": only an **overlapped ring all-reduce (comm hidden behind
+compute), ideally with P2P**, reaches the compute-bound regime (~1.5-1.6x a single 4090, ~300-330
+tok/s, matching QEngine's 2-3 card 27B of 275-524). The naive primitive does not; it caps near
+160 tok/s. Increment 1 is therefore a ring all-reduce on StageLink with a compute-overlap gate, not
+reduce-to-root.
