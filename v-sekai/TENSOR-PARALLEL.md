@@ -177,3 +177,30 @@ compute), ideally with P2P**, reaches the compute-bound regime (~1.5-1.6x a sing
 tok/s, matching QEngine's 2-3 card 27B of 275-524). The naive primitive does not; it caps near
 160 tok/s. Increment 1 is therefore a ring all-reduce on StageLink with a compute-overlap gate, not
 reduce-to-root.
+
+## Spike v3 (ring + P2P probe) — the path decision
+
+`v-sekai/spikes/all_reduce_ring.cu`: a G=2 ring all-reduce (reduce-scatter + all-gather) exchanging
+half-payloads in both directions at once over pinned host, and a GPU P2P probe.
+
+Measured on the 3090 + 4090:
+
+* **Ring, host-staged, bidirectional halves:** ~65 us/reduce (vs ~100 us reduce-to-root) — better,
+  but at ~120 reduces/token (two per dense layer) that is ~7.8 ms, **~128 tok/s comm-bound**, still
+  below the single 4090's ~233. (The spike's sum is wrong — a half-index/ordering bug to fix — so
+  the 65 us is a valid latency, not yet a validated reduce.)
+* **GPU P2P: OFF.** `cudaDeviceCanAccessPeer` returns 0 both ways: the stock NVIDIA driver gives
+  GeForce no peer access, so every exchange must bounce through host (two PCIe crossings), which is
+  the ~65-100 us floor.
+
+**The decision this forces.** On this box as it stands (no P2P), a host-staged tensor-parallel
+all-reduce is comm-bound and does not beat one 4090 for single-stream decode — it only helps prefill
+and aggregate throughput. To get the compute-bound ~1.5x decode win, the box needs GPU P2P via the
+**aikitoria/open-gpu-kernel-modules** patch (a driver/kernel-module change, Resizable BAR on), which
+QEngine detects automatically; its direct peer copy removes the host bounce. The P2P latency could
+not be measured here because it is disabled.
+
+So the next real step is not more all-reduce code: it is deciding whether to patch the driver for
+P2P. With P2P, build the ring on StageLink (adding a peer transport) and expect ~300 tok/s; without
+it, tensor parallel is a prefill/throughput feature only, and the single 4090 remains the fastest
+decode path while the two-card config keeps its role as the 1M-context KV pool.
