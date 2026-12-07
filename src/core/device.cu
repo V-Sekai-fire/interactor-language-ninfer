@@ -168,12 +168,32 @@ DeviceContext::DeviceContext(std::span<const int> device_ids) {
             }
         }
 
-        // Every rank must share one compute capability, so kernels built for it run on all of them.
-        for (std::size_t rank = 1; rank < endpoints_.size(); ++rank) {
-            if (endpoints_[rank].props.major != endpoints_[0].props.major ||
-                endpoints_[rank].props.minor != endpoints_[0].props.minor) {
-                throw std::invalid_argument(
-                    "model-parallel CUDA devices must have the same compute capability");
+        // Kernels are compiled for the fixed SM target(s) of this build. A CUDA cubin is
+        // binary-compatible with any device of the same major version whose minor is at least the
+        // cubin's, so a single sm_86 build runs on both an RTX 3090 (8.6) and an RTX 4090 (8.9).
+        // Model-parallel therefore allows ranks of differing capability as long as each one can run
+        // the compiled kernels, rather than demanding bit-identical devices.
+#if defined(__CUDA_ARCH_LIST__)
+        constexpr int kBuildArchList[] = {__CUDA_ARCH_LIST__};
+        int build_arch = kBuildArchList[0];
+        for (int arch : kBuildArchList) {
+            build_arch = std::min(build_arch, arch);
+        }
+#else
+        int build_arch = endpoints_[0].props.major * 100 + endpoints_[0].props.minor * 10;
+#endif
+        const int build_major = build_arch / 100;
+        const int build_minor = (build_arch / 10) % 10;
+        for (std::size_t rank = 0; rank < endpoints_.size(); ++rank) {
+            const int major = endpoints_[rank].props.major;
+            const int minor = endpoints_[rank].props.minor;
+            if (major != build_major || minor < build_minor) {
+                char message[160];
+                std::snprintf(message, sizeof(message),
+                              "model-parallel CUDA device sm_%d%d cannot run kernels built for "
+                              "sm_%d%d",
+                              major, minor, build_major, build_minor);
+                throw std::invalid_argument(message);
             }
         }
 
