@@ -6,3 +6,4 @@ import Ninfer.Slang.Dag
 import Ninfer.Slang.Kernel
 import Ninfer.Ops.Linear.Spec
 import Ninfer.Ops.Linear.Kernels
+import Ninfer.Ops.TensorParallel.Spec
