@@ -90,3 +90,32 @@ qwen3_5 program; it does not change the kernels, only which slice each rank load
 Live-server rule: the production `ninfer-serve` keeps the pipeline + 1M-context config until gate 4
 passes on a branch build; TP is validated on the two-ranks-on-one-card harness and a scratch port
 first.
+
+## Spike + BPF findings (2026-12-07, live 3090 + 4090)
+
+`v-sekai/spikes/all_reduce_spike.cu` is a standalone (nvcc + cudart only) two-rank all-reduce over
+pinned-host staging across dev0 (3090) and dev1 (4090) — the same reduce-to-root + broadcast as the
+engine primitive, no GPU P2P. Built `nvcc -arch=sm_86`, run beside the live server.
+
+Measured (PCIe shared with the running server):
+
+| all-reduce payload | us / all-reduce | staged GB/s | correctness |
+|---|---:|---:|---|
+| 256 KB (64Ki floats)  | ~225   | 4.67 | exact sum, 0 mismatches |
+| 4.19 MB (1Mi floats)  | ~3,150 | 5.33 | exact sum, 0 mismatches |
+| 33.6 MB (8Mi floats)  | ~24,800| 5.41 | exact sum, 0 mismatches |
+
+The exact-sum result on real hardware is the empirical witness of the Lean `allreduce_correct`.
+
+BPF (`bpftrace`, ioctl tracepoint on the spike): the staged path is driver/DMA-bound — 835 nvidia
+ioctls across the run, latency clustered at **8-16 us per driver submission**, a tail to 1-2 ms for
+the 32 MB transfers. So the fixed per-transfer driver cost (~10 us) dominates small payloads.
+
+**Consequence for the primitive.** A decode-step residual all-reduce is tiny (hidden ~5120 ->
+~20 KB per token), well inside the latency-bound regime, and a layer issues it ~60 times a token.
+The sync-per-step eager form (and the draft `src/core/all_reduce.cu`) pays the ~10 us driver cost
+four times per layer; at 60 layers that is milliseconds of pure submission overhead per token. The
+production primitive must therefore be the **graph-captured** form from the design above (one
+captured pass issues every layer's transfers with fences, no host sync between them), with the eager
+form kept only as the test/reference. Bandwidth is not the constraint at decode; submission latency
+is. Prefill (large payloads) is bandwidth-bound instead and the eager form is already near the bus.
