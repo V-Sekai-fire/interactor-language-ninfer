@@ -1,4 +1,4 @@
-# Build and publish a dev.* Linux release of ninfer-all with Bonsai 2 Heretic v2.
+# Build and publish a dev.* Linux release of ninfer-all (sm_86, one or more GPUs) with Bonsai 2 Heretic v2.
 # Run on Linux (Fedora 44, native or WSL2) from the fork root, after build.nu and convert.nu:
 #   pixi run --locked -e build nu v-sekai/release.nu --tag v0.12.0-dev.1
 #
@@ -141,9 +141,9 @@ def main [
     }
 
     ([
-        "ninfer-all for one RTX 4090 (sm_89) on Linux x86-64 (Fedora 44, native or WSL2), with Ternary Bonsai 2 27B Uncensored Heretic v2 as one v3 artifact: the t2_g128_fp16 ternary body, the Bonsai 2 MTP head and DFlash2 adapter, and the Qwen3.8-27B vision tower."
+        "ninfer-all (sm_86) for one or more NVIDIA GPUs on Linux x86-64 (Fedora 44, native or WSL2): a single sm_86 build spans mixed Ampere/Ada cards (e.g. an RTX 3090 + RTX 4090) model-parallel. Ternary Bonsai 2 27B Uncensored Heretic v2 is one v3 artifact: the t2_g128_fp16 ternary body, the Bonsai 2 MTP head and DFlash2 adapter, and the Qwen3.8-27B vision tower."
         ""
-        $"chmod +x ninfer-install, then `./ninfer-install --online --tag ($tag) --target ~/ninfer`, or `--from <folder>` with desync, payload-linux.caidx and every payload-data volume. The host needs an NVIDIA driver of the CUDA 13 branch and glibc 2.28 or newer. Start the server from the install directory with `nu serve.nu`."
+        $"chmod +x ninfer-install, then `./ninfer-install --online --tag ($tag) --target ~/ninfer`, or `--from <folder>` with desync, payload-linux.caidx and every payload-data volume. The host needs an NVIDIA driver of the CUDA 13 branch and glibc 2.28 or newer. Start the server from the install directory with `nu serve.nu`; it spans two GPUs by default, with --gpus 1 for a single card or --gpus N for more."
     ] | str join "\n") | save -f ($release_dir | path join notes.md)
 
     if not $skip_publish {
